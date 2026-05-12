@@ -1,0 +1,79 @@
+name: build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.runs_on }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-musl
+            runs_on: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            artifact_name: wol_rust-linux-musl-x86_64
+            output_name: wol_rust
+            binary_name: wol_rust
+            needs_musl: true
+            needs_mingw: false
+          - name: macos
+            runs_on: macos-14
+            target: aarch64-apple-darwin
+            artifact_name: wol_rust-macos-aarch64
+            output_name: wol_rust
+            binary_name: wol_rust
+            needs_musl: false
+            needs_mingw: false
+          - name: windows-gnu
+            runs_on: ubuntu-latest
+            target: x86_64-pc-windows-gnu
+            artifact_name: wol_rust-windows-x86_64.exe
+            output_name: wol_rust.exe
+            binary_name: wol_rust.exe
+            needs_musl: false
+            needs_mingw: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install musl toolchain
+        if: matrix.needs_musl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Install mingw toolchain
+        if: matrix.needs_mingw
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package artifact
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/${{ matrix.binary_name }}" "dist/${{ matrix.output_name }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/${{ matrix.output_name }}
+          if-no-files-found: error
